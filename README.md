@@ -2,10 +2,12 @@
 
 A taskbar widget and popout for Caelestia KDE that searches and copies codes from
 [Ente Auth](https://ente.com/auth). It is based on the Proton Authenticator plugin
-and uses the official **Ente CLI** as its only backend, in offline mode.
+and uses the official **Ente CLI** as its only backend. Automatic refreshes read
+local data in offline mode. The **Sync** button runs the online Ente CLI command
+only when you click it.
 
-No database access, no decryption, no custom crypto and no network calls are done
-by this plugin. It only runs the Ente CLI.
+No database access, no decryption and no custom crypto are done by this plugin.
+It only runs the Ente CLI.
 
 ## 1. What the plugin does
 
@@ -13,6 +15,8 @@ by this plugin. It only runs the Ente CLI.
 - Fetches each TOTP or Steam code from the Ente CLI and shows a countdown.
 - Copies a code on click or with the keyboard; it copies through stdin and can
   clear the clipboard later.
+- Adds a **Sync** button with a sync icon. It runs the online Ente CLI list
+  command once, reloads the account list and refreshes the codes.
 - Includes **Setup Diagnostics**: a read-only check of the Ente CLI, Ente login,
   local Auth data, clipboard tools, plugin settings, backend scripts, metadata
   and registration, with a copyable safe report.
@@ -30,9 +34,13 @@ by this plugin. It only runs the Ente CLI.
 - Optional clipboard auto-clear and copy toast; optional close after copy.
 - HOTP accounts are listed as `HOTP` but are never requested, because the Ente
   CLI does not generate HOTP values.
+- **Sync** shows a loading indicator and an animated sync icon while it runs.
+  It blocks double clicks, shows a short success or error message, and keeps the
+  current list if the sync fails.
 - Setup Diagnostics shows Passed, Warning, Failed or Not tested for each check,
   a summary, a fix hint for failures, **Run Diagnostics Again**, **Copy Report**
-  and **Back to Accounts**.
+  and **Back to Accounts**. Its text is white or black, chosen from the panel
+  background brightness so it stays readable.
 - No Python runtime dependency. The helpers are POSIX `sh` scripts.
 
 ## 3. Requirements
@@ -49,7 +57,7 @@ by this plugin. It only runs the Ente CLI.
   ```
 
 - A Wayland session (KDE Plasma Wayland) for clipboard copy and clipboard
-  diagnostics.
+  checks.
 - POSIX `sh` and standard tools: `timeout`, `od`, `tr`, `head`, `grep`, `sed`,
   `wc`. These are normally part of a Fedora/Nobara base install (coreutils,
   util-linux, grep, sed). No Python packages are needed.
@@ -105,9 +113,11 @@ never changes your login state.
 - `account login --app auth` logs the CLI in to your Ente Auth account. It may
   ask for your email, password and a second-factor step in the terminal.
 - `auth code list` syncs local data once. **This terminal command prints codes
-  in your terminal**, so run it in a private terminal. The plugin itself always
-  uses `--offline --no-input` and never prints codes in diagnostics.
-- Later the plugin only reads the locally synchronised data.
+  in your terminal**, so run it in a private terminal. The plugin reads codes
+  with `--offline --no-input`. Diagnostics use `--offline --no-input` too and
+  never print codes.
+- Later automatic refreshes read the locally synchronised data. You can refresh
+  it from the panel with **Sync**, which runs the online list command once.
 
 Confirm that offline access works:
 
@@ -149,14 +159,14 @@ release archive link or a subdirectory path.
 
 ### Manual install from a release ZIP
 
-Download `ente-authenticator-v1.0.0.zip` and, if present,
-`ente-authenticator-v1.0.0.zip.sha256` from the Releases page. Verify and unpack:
+Download `ente-authenticator-v1.1.0.zip` and, if present,
+`ente-authenticator-v1.1.0.zip.sha256` from the Releases page. Verify and unpack:
 
 ```sh
 cd ~/Downloads
-sha256sum --check ente-authenticator-v1.0.0.zip.sha256
+sha256sum --check ente-authenticator-v1.1.0.zip.sha256
 mkdir -p ~/.config/caelestia/plugins
-unzip -o ente-authenticator-v1.0.0.zip -d ~/.config/caelestia/plugins/
+unzip -o ente-authenticator-v1.1.0.zip -d ~/.config/caelestia/plugins/
 chmod +x ~/.config/caelestia/plugins/ente-authenticator/bin/*
 ```
 
@@ -192,13 +202,33 @@ After changing a setting, open the panel and click **Run Diagnostics** to check
 it. Pins and recents are stored in Caelestia's settings store and contain only
 account IDs and timestamps, never codes.
 
-## 8. Running Setup Diagnostics
+## 8. Syncing accounts and running Setup Diagnostics
 
-1. Open the Ente Authenticator panel from the bar or with `Meta+Ctrl+U`.
-2. Click **Run Diagnostics** in the panel footer, next to **Open Ente Auth**.
+### Sync
+
+1. Open the panel from the bar or with `Meta+Ctrl+U`.
+2. Click the **Sync** icon button in the panel footer, next to **Run Diagnostics**.
+3. While sync runs, a small loading indicator and the animated sync icon are
+   shown. The button is disabled so a second sync cannot start.
+4. On success, the panel shows "Synced. Accounts are up to date." and reloads
+   the account list and codes. The TOTP countdowns restart from the new data.
+5. On failure, a short message explains the problem. The current account list
+   and codes stay in place. No local data is removed or overwritten.
+
+Sync runs `ente auth code list --json --no-input --all` once, only when you
+click the button. It is asynchronous and does not start a background service.
+If you set **Ente CLI account name**, the value is passed as `--account NAME`.
+Normal automatic refreshes (opening the panel, code expiry and retries) still
+use the offline command with `--offline --no-input`.
+
+### Setup Diagnostics
+
+1. Open the panel.
+2. Click **Run Diagnostics** in the panel footer, next to the Sync icon button.
 3. The account view is replaced by the read-only diagnostics view. Codes loaded
    in memory are cleared and the one-second countdown timer stops while
-   diagnostics is shown.
+   diagnostics is shown. Diagnostics text is white or black, chosen from the
+   panel background color.
 4. Read the status, explanation and fix for each check. Use the summary card for
    the overall result and the counts.
 5. Click **Copy Report** to copy a safe text report to the clipboard. Click
@@ -255,10 +285,13 @@ Diagnostics safety rules:
 
 Run **Run Diagnostics** first. Each failed or warning check gives a fix hint.
 After a fix, click **Run Diagnostics Again**. Diagnostics never installs
-packages or edits files for you.
+packages or edits files for you. If **Sync** fails, the current account list is
+kept. Check your internet connection and Ente CLI login, then try **Sync**
+again.
 
 | Problem / check | What to do |
 | --- | --- |
+| **Sync** fails or says it cannot reach Ente | Check your internet connection and Ente CLI login. The current account list stays in place on failure. Retry with **Sync**, or run `ente auth code list --json --no-input --all` once in a private terminal to refresh local data. |
 | **Ente CLI found: Failed**; panel says Ente CLI was not found | Install Ente CLI 0.4.10 or newer (section 4), or set **Ente CLI path** to the full path of the executable (section 7). In a GUI session `PATH` may not include `~/.local/opt/ente-cli/bin`. |
 | **Ente CLI permissions: Failed** | The file is not executable or the path is a directory. Fix it: `chmod +x ~/.local/opt/ente-cli/bin/ente`, and make sure **Ente CLI path** points to the `ente` file, not its folder. |
 | **Ente CLI path setting: Failed** | Reset the setting to `ente` or a full path such as `~/.local/opt/ente-cli/bin/ente`. A value starting with `-` or containing control characters is rejected. |
@@ -275,8 +308,7 @@ packages or edits files for you.
 | **Plugin metadata / Plugin capabilities: Failed** | The installed folder is incomplete or its `metadata.json` is invalid. Reinstall with **Install from URL**; keep `metadata.json` directly in the repository root. Allow the capabilities in Nexus. |
 | **Plugin registration: Failed** | Enable the plugin in Nexus and restart the shell: `caelestia shell restart`. If files are missing, reinstall. A warning that the registration hook did not report success can mean the plugin is loaded but the shell needs a restart. |
 | **Copy Report** does not work | `wl-copy` must be installed and the session must be Wayland; see the clipboard checks in diagnostics. |
-| Panel says "No accounts" or codes do not load | Use the login and sync steps in section 5, then run diagnostics. Check **Ente CLI account name** if you have multiple CLI accounts. |
-| **Open Ente Auth** does nothing | The button runs the `ente-auth` command. If the Ente Auth desktop app is not installed with that command name (for example a Flatpak), open it yourself. Codes in the plugin are not affected. |
+| Panel says "No accounts" or codes do not load | Use the login steps in section 5, then click **Sync** or run diagnostics. Check **Ente CLI account name** if you have multiple CLI accounts. |
 | Codes show `HOTP` with no value | The Ente CLI does not generate HOTP codes. This is expected; see section 10. |
 
 ## 10. Known limitations
@@ -287,9 +319,10 @@ packages or edits files for you.
 - **Code period**: the CLI JSON has no `period` field. The countdown assumes 30
   seconds until the first expiry refresh; custom periods correct themselves after
   that first refresh.
-- **Offline only**: codes come from the last synchronised Ente CLI data. Syncing
-  is done by Ente Auth or by running `ente auth code list` without `--offline`
-  yourself. The plugin never syncs.
+- **Automatic refresh is offline**: codes come from the last synchronised Ente
+  CLI data. Sync runs online only when you click **Sync**. The plugin never syncs
+  in the background and makes no network request otherwise. Sync needs a working
+  internet connection and a logged-in Ente CLI.
 - **Old Go CLI (0.3.x)** is not supported. Setup Diagnostics and the panel show
   hints to install Ente CLI 0.4.10 or newer.
 - **No local PIN lock** like the Proton plugin: the Ente CLI login is the gate.
@@ -313,9 +346,6 @@ packages or edits files for you.
   it has not been tested on every Caelestia version, theme or multi-monitor
   setup. Test it in your Caelestia session and use Setup Diagnostics for setup
   problems.
-- **Open Ente Auth button** runs `ente-auth`. If the Ente Auth desktop app is
-  not installed under that name (or is a Flatpak with another command), the
-  button does nothing; this does not affect the codes.
 - The plugin lists all codes with `--all` and filters in memory, so more than 100
   accounts work.
 
@@ -333,6 +363,9 @@ packages or edits files for you.
   refreshed.
 - Closing the popout cancels running processes, stops timers and clears the list and
   codes from memory after a short delay.
+- **Sync** runs `ente auth code list --json --no-input --all` once online, then
+  reloads codes with the same offline `view` calls. A 30-second watchdog stops a
+  stuck sync. On failure the old list stays in memory and loaded entries retry.
 - **Run Diagnostics** clears loaded codes, cancels account requests, runs
   `bin/ente-diag` once (which makes read-only CLI calls with `--offline --no-input`)
   and shows the result. **Back to Accounts** reloads the account list.
@@ -345,7 +378,11 @@ packages or edits files for you.
 - OTP values are never passed as command-line arguments.
 - CLI errors are mapped to fixed messages; raw CLI stderr is not shown or logged.
 - The plugin stores no Ente credentials and never asks for a password.
-- Only the official Ente CLI is used, and always with `--offline` and `--no-input`.
+- Only the official Ente CLI is used. Automatic and code retrieval calls use
+  `--offline --no-input`. The Sync button runs one online list call with
+  `--no-input` when you click it. No sync daemon or background network call is
+  used.
+- No OTP value is ever passed to Sync or to any command line.
 - Setup Diagnostics is read-only and safe to share: its copied report contains
   only versions, dependency availability, check statuses and sanitized messages.
   It never contains OTPs, account names, emails, account IDs, tokens, raw CLI
@@ -380,6 +417,7 @@ ente-authenticator/
     ├── mock-ente
     ├── model.test.mjs
     ├── integration.test.mjs
+    ├── sync.test.mjs
     └── diagnostics.test.mjs
 ```
 
@@ -410,8 +448,10 @@ empty account list, multiple accounts, duplicate display names, expired codes,
 leading zeroes, Steam codes, HOTP, search, copy validation, invalid JSON, view
 failures, timeouts, repeated open/close, account ID usage, no OTP in arguments,
 clipboard matching, every diagnostic status, helper failure modes, report
-sanitization, missing plugin files and missing metadata. QML runtime checks
-require a live Caelestia/Quickshell session.
+sanitization, missing plugin files, missing metadata, the online sync command,
+successful sync list and code refresh, failed sync list preservation, the sync
+concurrency guard, contrast text colors and QML delimiter checks. QML runtime
+checks require a live Caelestia/Quickshell session.
 
 ## License
 

@@ -6,10 +6,11 @@ import Quickshell.Io
 import "Model.js" as Model
 import "."
 
-// Loads the account list with one `ente auth code list` call, then asks for
-// each TOTP/Steam code with `ente auth code view <id>`. Only two CLI processes
-// run at a time, nothing runs while the popout is closed, and codes live in
-// memory only. Every CLI call uses --offline --no-input.
+// Loads the account list with one offline `ente auth code list` call, then asks
+// for each TOTP/Steam code with `ente auth code view <id>`. Only two CLI
+// processes run at a time, nothing runs while the popout is closed, and codes
+// live in memory only. Automatic calls use --offline --no-input. The explicit
+// sync() call runs the online list command once, then reloads codes offline.
 Item {
     id: root
 
@@ -18,9 +19,13 @@ Item {
 
     property var result: Model.normalizeList(null)
     property bool refreshing: false
+    property bool syncing: false
+
+    signal syncFinished(bool ok, string code)
 
     readonly property int workerCount: 2
     readonly property int listTimeoutMs: 15000
+    readonly property int syncTimeoutMs: 30000
     readonly property int viewTimeoutMs: 10000
 
     property int _epoch: 0
@@ -30,6 +35,9 @@ Item {
     property bool _listTimedOut: false
     property string _listOut: ""
     property string _listErr: ""
+    property bool _syncTimedOut: false
+    property string _syncOut: ""
+    property string _syncErr: ""
     property var _queue: []
     property var _pending: ({})
     property var _busy: ({})
@@ -63,6 +71,7 @@ Item {
     }
 
     function refresh() {
+        if (syncing) return;
         if (!EntePaths.ready) {
             result = Model.normalizeList(Model.failure("PLUGIN_PATH", ""));
             return;
@@ -88,6 +97,12 @@ Item {
         _listOut = "";
         _listErr = "";
         if (listProc.running) listProc.running = false;
+        syncing = false;
+        _syncTimedOut = false;
+        _syncOut = "";
+        _syncErr = "";
+        syncWatchdog.stop();
+        if (syncProc.running) syncProc.running = false;
         _dropWork();
     }
 
@@ -139,6 +154,69 @@ Item {
         for (var i = 0; i < jobs.length; i++)
             _enqueue(jobs[i].id, jobs[i].reason);
         _pump();
+    }
+
+    // Explicit online sync. It runs only when the user clicks Sync. On failure
+    // the existing account list and codes stay in memory.
+    function sync(): bool {
+        if (!Model.canStartSync(syncing, syncProc.running)) return false;
+        if (!EntePaths.ready) {
+            syncFinished(false, "PLUGIN_PATH");
+            return false;
+        }
+        _epoch += 1;
+        _wantRefresh = false;
+        _listActive = false;
+        _listTimedOut = false;
+        refreshing = false;
+        listWatchdog.stop();
+        _listOut = "";
+        _listErr = "";
+        if (listProc.running) listProc.running = false;
+        _dropWork();
+        syncing = true;
+        _syncTimedOut = false;
+        _syncOut = "";
+        _syncErr = "";
+        syncProc.command = _command(Model.cliSyncArgs(accountName));
+        syncProc.running = true;
+        syncWatchdog.restart();
+        return true;
+    }
+
+    function _resumeWork() {
+        if (!result || !result.ok) return;
+        var jobs = Model.initialJobs(result.entries);
+        for (var i = 0; i < jobs.length; i++)
+            _enqueue(jobs[i].id, jobs[i].reason);
+        _pump();
+    }
+
+    function _finishSync(exitCode, exitStatus, timedOut) {
+        if (!syncing) return;
+        syncing = false;
+        syncWatchdog.stop();
+        var outText = _syncOut;
+        var errText = _syncErr;
+        _syncOut = "";
+        _syncErr = "";
+        _syncTimedOut = false;
+        var res = Model.parseEnteList(outText, exitCode, exitStatus !== 0, timedOut, errText);
+        if (!res.ok) {
+            _runEpoch = _epoch;
+            _resumeWork();
+            syncFinished(false, (res.error && res.error.code) || "CLI_FAILED");
+            return;
+        }
+        _epoch += 1;
+        _runEpoch = _epoch;
+        _dropWork();
+        result = res;
+        var jobs = Model.initialJobs(res.entries);
+        for (var i = 0; i < jobs.length; i++)
+            _enqueue(jobs[i].id, jobs[i].reason);
+        _pump();
+        syncFinished(true, "");
     }
 
     function _enqueue(id, reason) {
@@ -258,6 +336,31 @@ Item {
             root._listTimedOut = true;
             if (listProc.running) listProc.running = false;
             root._finishList(-1, 1, true);
+        }
+    }
+
+    Process {
+        id: syncProc
+        stdinEnabled: false
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root._syncOut = text
+        }
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root._syncErr = text
+        }
+        onExited: (exitCode, exitStatus) => root._finishSync(exitCode, exitStatus, root._syncTimedOut)
+    }
+
+    Timer {
+        id: syncWatchdog
+        interval: root.syncTimeoutMs
+        onTriggered: {
+            if (!root.syncing) return;
+            root._syncTimedOut = true;
+            if (syncProc.running) syncProc.running = false;
+            root._finishSync(-1, 1, true);
         }
     }
 

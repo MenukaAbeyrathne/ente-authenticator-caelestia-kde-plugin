@@ -79,6 +79,11 @@ function classifyError(stderr, exitCode) {
   if (s.indexOf("no auth") >= 0 || s.indexOf("not synced") >= 0 || s.indexOf("no local") >= 0
       || s.indexOf("offline") >= 0)
     return { code: "NO_LOCAL_DATA", message: "" }
+  if (s.indexOf("dial tcp") >= 0 || s.indexOf("no such host") >= 0 || s.indexOf("network is unreachable") >= 0
+      || s.indexOf("connection refused") >= 0 || s.indexOf("connection reset") >= 0 || s.indexOf("i/o timeout") >= 0
+      || s.indexOf("context deadline exceeded") >= 0 || s.indexOf("temporary failure in name resolution") >= 0
+      || s.indexOf("failed to connect") >= 0 || s.indexOf("tls handshake") >= 0 || s.indexOf("client.timeout") >= 0)
+    return { code: "NETWORK", message: "" }
   return { code: "CLI_FAILED", message: "" }
 }
 
@@ -525,6 +530,80 @@ function cliViewArgs(id, accountName) {
   return args
 }
 
+// Explicit online sync list command. It is only used when the user clicks Sync.
+function cliSyncArgs(accountName) {
+  var args = ["auth", "code", "list"]
+  var acct = cleanAccountName(accountName)
+  if (acct.length > 0)
+    args.push("--account", acct)
+  args.push("--json", "--no-input", "--all")
+  return args
+}
+
+// True only when no sync is running. Repeated clicks cannot start a second sync.
+function canStartSync(syncing, running) {
+  return !(syncing === true || running === true)
+}
+
+// Picks pure white or pure black text for a background color. Accepts a QML
+// color object (r, g, b in 0..1) or a #rrggbb string.
+function contrastTextColor(bg) {
+  var r = 0
+  var g = 0
+  var b = 0
+  if (typeof bg === "string") {
+    var hex = bg.trim().replace(/^#/, "")
+    if (/^[0-9a-fA-F]{3}$/.test(hex))
+      hex = hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2)
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      r = parseInt(hex.slice(0, 2), 16) / 255
+      g = parseInt(hex.slice(2, 4), 16) / 255
+      b = parseInt(hex.slice(4, 6), 16) / 255
+    }
+  } else if (bg && typeof bg === "object") {
+    r = Number(bg.r) || 0
+    g = Number(bg.g) || 0
+    b = Number(bg.b) || 0
+    if (r > 1 || g > 1 || b > 1) {
+      r /= 255
+      g /= 255
+      b /= 255
+    }
+  }
+  r = Math.max(0, Math.min(1, r))
+  g = Math.max(0, Math.min(1, g))
+  b = Math.max(0, Math.min(1, b))
+  function lin(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  var lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+  return lum > 0.5 ? "#000000" : "#ffffff"
+}
+
+// Concise, fixed sync failure text. It never includes raw CLI output.
+function syncErrorHint(error) {
+  var code = typeof error === "string" ? error : String((error && error.code) || "")
+  switch (code) {
+  case "PLUGIN_PATH":
+    return "Sync failed: plugin files are missing"
+  case "CLI_MISSING":
+    return "Sync failed: Ente CLI was not found"
+  case "NOT_AUTHENTICATED":
+    return "Sync failed: not logged in to the Ente CLI. Run ente account login --app auth"
+  case "CLI_UNSUPPORTED":
+    return "Sync failed: install Ente CLI 0.4.10 or newer"
+  case "NETWORK":
+    return "Sync failed: cannot reach Ente. Check your internet connection"
+  case "CLI_TIMEOUT":
+    return "Sync timed out. Check your connection and try again"
+  case "CLI_CRASHED":
+    return "Sync failed: the Ente CLI stopped unexpectedly"
+  case "INVALID_JSON":
+  case "INVALID_RESPONSE":
+    return "Sync failed: the Ente CLI returned unreadable data"
+  default:
+    return "Sync failed. Your current accounts were kept"
+  }
+}
+
 function errorHint(error) {
   if (!error)
     return ""
@@ -536,6 +615,7 @@ function errorHint(error) {
     CLI_UNSUPPORTED: "This Ente CLI does not support \"auth code\". Install Ente CLI v0.4.10 or newer",
     CLI_TIMEOUT: "The Ente CLI did not answer in time. Try again",
     CLI_CRASHED: "The Ente CLI stopped unexpectedly. Try again",
+    NETWORK: "Could not reach Ente. Check your internet connection and try again",
     CLI_FAILED: "The Ente CLI could not read your codes. Check the Ente CLI setup and try again",
     INVALID_JSON: "The Ente CLI returned data this plugin cannot read. Check the Ente CLI version",
     INVALID_RESPONSE: "The Ente CLI returned an unexpected response. Check the Ente CLI version",

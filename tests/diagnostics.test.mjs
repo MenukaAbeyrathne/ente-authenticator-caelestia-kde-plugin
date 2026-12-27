@@ -142,7 +142,8 @@ test("healthy run: all 17 checks pass, no secrets leak, clipboard is never writt
   assert.equal(j.plugin.filesOk, true);
   assert.equal(j.plugin.missingFiles, "");
   assert.equal(j.plugin.metadataOk, true);
-  assert.equal(j.plugin.metadataVersion, "1.0.0");
+  const metaVersion = JSON.parse(readFileSync(join(pluginRoot, "metadata.json"), "utf8")).version;
+  assert.equal(j.plugin.metadataVersion, metaVersion);
   assert.equal(j.plugin.idOk, true);
   assert.equal(j.plugin.capabilitiesOk, true);
 
@@ -158,7 +159,7 @@ test("healthy run: all 17 checks pass, no secrets leak, clipboard is never writt
   assert.equal(res.summary.notTested, 0);
   assert.equal(res.summary.overall, "passed");
   assert.equal(res.summary.overallText, "Setup is ready");
-  assert.match(res.report, /Plugin version: 1\.0\.0/);
+  assert.equal(res.report.includes("Plugin version: " + metaVersion), true);
   assert.match(res.report, /Ente CLI version: 0\.4\.10/);
   assert.match(res.report, /Summary: 17 passed, 0 warning\(s\), 0 failed, 0 not tested/);
   assertNoSecrets(res.report, "report");

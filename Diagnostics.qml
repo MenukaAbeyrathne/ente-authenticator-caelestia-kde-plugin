@@ -23,28 +23,16 @@ Item {
 
     readonly property var checks: result && result.checks ? result.checks : []
     readonly property var summary: result && result.summary ? result.summary : null
+    // White or black, chosen from the popout surface brightness so text stays readable.
+    readonly property color textColor: Model.contrastTextColor(Colours.tPalette.m3surface)
 
     implicitHeight: diagColumn.implicitHeight
-
-    function statusColor(status) {
-        if (status === "passed") return Colours.palette.m3primary;
-        if (status === "warning") return Colours.palette.m3tertiary;
-        if (status === "failed") return Colours.palette.m3error;
-        return Colours.palette.m3onSurfaceVariant;
-    }
 
     function statusIcon(status) {
         if (status === "passed") return "check_circle";
         if (status === "warning") return "warning";
         if (status === "failed") return "error";
         return "radio_button_unchecked";
-    }
-
-    function overallColor(overall) {
-        if (overall === "passed") return Colours.palette.m3primary;
-        if (overall === "warning") return Colours.palette.m3tertiary;
-        if (overall === "failed") return Colours.palette.m3error;
-        return Colours.palette.m3onSurfaceVariant;
     }
 
     ColumnLayout {
@@ -58,20 +46,20 @@ Item {
 
             MaterialIcon {
                 text: "fact_check"
-                color: Colours.palette.m3primary
+                color: root.textColor
             }
 
             StyledText {
                 Layout.fillWidth: true
                 text: qsTr("Setup Diagnostics")
-                color: Colours.palette.m3primary
+                color: root.textColor
                 font: Tokens.font.title.small
             }
 
             StyledText {
                 visible: root.running
                 text: qsTr("Running…")
-                color: Colours.palette.m3onSurfaceVariant
+                color: root.textColor
                 font: Tokens.font.label.small
             }
         }
@@ -79,7 +67,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             text: qsTr("Read-only checks. No codes or account details are shown.")
-            color: Colours.palette.m3onSurfaceVariant
+            color: root.textColor
             font: Tokens.font.label.small
             wrapMode: Text.WordWrap
         }
@@ -102,7 +90,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.summary ? root.summary.overallText : ""
-                    color: root.summary ? root.overallColor(root.summary.overall) : Colours.palette.m3onSurface
+                    color: root.textColor
                     font: Tokens.font.title.small
                     wrapMode: Text.WordWrap
                 }
@@ -113,7 +101,7 @@ Item {
                         ? qsTr("%1 passed · %2 warning(s) · %3 failed · %4 not tested")
                             .arg(root.summary.passed).arg(root.summary.warning).arg(root.summary.failed).arg(root.summary.notTested)
                         : ""
-                    color: Colours.palette.m3onSurfaceVariant
+                    color: root.textColor
                     font: Tokens.font.label.small
                     wrapMode: Text.WordWrap
                 }
@@ -124,7 +112,7 @@ Item {
             Layout.fillWidth: true
             visible: root.running && root.result === null
             text: qsTr("Running read-only checks. This can take a few seconds.")
-            color: Colours.palette.m3onSurfaceVariant
+            color: root.textColor
             font: Tokens.font.label.small
             wrapMode: Text.WordWrap
         }
@@ -161,19 +149,20 @@ Item {
 
                             MaterialIcon {
                                 text: root.statusIcon(checkRow.modelData.status)
-                                color: root.statusColor(checkRow.modelData.status)
+                                color: root.textColor
                             }
 
                             StyledText {
                                 Layout.fillWidth: true
                                 text: String(checkRow.modelData.name || "")
+                                color: root.textColor
                                 font: Tokens.font.label.small
                                 wrapMode: Text.WordWrap
                             }
 
                             StyledText {
                                 text: Model.statusLabel(checkRow.modelData.status)
-                                color: root.statusColor(checkRow.modelData.status)
+                                color: root.textColor
                                 font: Tokens.font.label.small
                             }
                         }
@@ -182,7 +171,7 @@ Item {
                             Layout.fillWidth: true
                             visible: text.length > 0
                             text: String(checkRow.modelData.explanation || "")
-                            color: Colours.palette.m3onSurfaceVariant
+                            color: root.textColor
                             font: Tokens.font.label.small
                             wrapMode: Text.WordWrap
                         }
@@ -191,7 +180,7 @@ Item {
                             Layout.fillWidth: true
                             visible: text.length > 0
                             text: checkRow.modelData.fix ? qsTr("Fix: ") + String(checkRow.modelData.fix) : ""
-                            color: Colours.palette.m3onSurfaceVariant
+                            color: root.textColor
                             font: Tokens.font.label.small
                             wrapMode: Text.WordWrap
                         }
@@ -204,7 +193,7 @@ Item {
             Layout.fillWidth: true
             visible: root.copyStatus.length > 0
             text: root.copyStatus
-            color: Colours.palette.m3onSurfaceVariant
+            color: root.textColor
             font: Tokens.font.label.small
             wrapMode: Text.WordWrap
         }

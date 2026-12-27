@@ -8,7 +8,8 @@ const names = [
   "parseEnteView", "initialJobs", "dueJobs", "applyView", "applyViewError", "isFatalError",
   "entryKey", "entryTitle", "entrySubtitle", "entryLabel", "countHotp", "codeState", "formatCode",
   "addLabel", "removeLabel", "matchScore", "rankEntries", "parseMap", "cleanPins", "cleanUsed",
-  "limitPins", "limitUsed", "cliListArgs", "cliViewArgs", "errorHint",
+  "limitPins", "limitUsed", "cliListArgs", "cliViewArgs", "cliSyncArgs", "canStartSync", "syncErrorHint",
+  "contrastTextColor", "errorHint",
   "sanitizeVersion", "cleanFileList", "statusLabel", "parseDiag", "diagSettingIssues", "summarizeChecks",
   "diagnosticReport", "diagErrorInfo", "buildDiagnostics", "buildDiagnosticsFromRaw"
 ];
@@ -328,9 +329,49 @@ test("errorHint gives setup steps for every known failure", () => {
   assert.match(M.errorHint({ code: "NO_LOCAL_DATA" }), /sync once/);
   assert.match(M.errorHint({ code: "CLI_UNSUPPORTED" }), /0\.4\.10/);
   assert.match(M.errorHint({ code: "CLI_TIMEOUT" }), /did not answer in time/);
+  assert.match(M.errorHint({ code: "NETWORK" }), /internet connection/);
   assert.match(M.errorHint({ code: "INVALID_JSON" }), /ENTE|Ente CLI returned data/);
   assert.equal(M.errorHint({ code: "WHAT", message: "plain" }), "plain");
   assert.equal(M.errorHint({ code: "WHAT" }), "WHAT");
+});
+
+test("sync list args are online and never include --offline", () => {
+  assert.deepEqual(M.cliSyncArgs(""), ["auth", "code", "list", "--json", "--no-input", "--all"]);
+  assert.deepEqual(M.cliSyncArgs(" personal "), ["auth", "code", "list", "--account", "personal", "--json", "--no-input", "--all"]);
+  assert.deepEqual(M.cliSyncArgs("--bad"), ["auth", "code", "list", "--json", "--no-input", "--all"]);
+  assert.equal(M.cliSyncArgs("").includes("--offline"), false);
+  assert.equal(M.cliListArgs("").includes("--offline"), true);
+  assert.equal(M.cliViewArgs("id-1", "").includes("--offline"), true);
+  assert.equal(M.canStartSync(false, false), true);
+  assert.equal(M.canStartSync(true, false), false);
+  assert.equal(M.canStartSync(false, true), false);
+  assert.equal(M.canStartSync(true, true), false);
+});
+
+test("network failures are classified and sync hints are concise and safe", () => {
+  assert.equal(M.classifyError("dial tcp: lookup api.ente.com: no such host", 1).code, "NETWORK");
+  assert.equal(M.classifyError("connection refused", 1).code, "NETWORK");
+  assert.equal(M.classifyError("simulated read failure", 1).code, "CLI_FAILED");
+  for (const code of ["PLUGIN_PATH", "CLI_MISSING", "NOT_AUTHENTICATED", "CLI_UNSUPPORTED", "NETWORK", "CLI_TIMEOUT", "CLI_CRASHED", "INVALID_JSON", "INVALID_RESPONSE"]) {
+    const hint = M.syncErrorHint({ code });
+    assert.match(hint, /^Sync /);
+    assert.equal(hint.includes("SECRET"), false);
+  }
+  assert.match(M.syncErrorHint({ code: "NETWORK" }), /internet connection/);
+  assert.equal(M.syncErrorHint({ code: "WHAT", message: "raw SECRET_TOKEN_123" }), "Sync failed. Your current accounts were kept");
+  assert.equal(M.syncErrorHint("CLI_FAILED").includes("SECRET"), false);
+});
+
+test("contrastTextColor picks white or black from background brightness", () => {
+  assert.equal(M.contrastTextColor("#000000"), "#ffffff");
+  assert.equal(M.contrastTextColor("#191114"), "#ffffff");
+  assert.equal(M.contrastTextColor("#ffffff"), "#000000");
+  assert.equal(M.contrastTextColor("#f5f5f5"), "#000000");
+  assert.equal(M.contrastTextColor({ r: 0.1, g: 0.07, b: 0.08 }), "#ffffff");
+  assert.equal(M.contrastTextColor({ r: 0.95, g: 0.95, b: 0.95 }), "#000000");
+  assert.equal(M.contrastTextColor({ r: 25, g: 17, b: 20 }), "#ffffff");
+  assert.equal(M.contrastTextColor({ r: 240, g: 240, b: 240 }), "#000000");
+  assert.equal(M.contrastTextColor(null), "#ffffff");
 });
 
 test("labels helpers add and remove skipped account labels once", () => {

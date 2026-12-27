@@ -49,6 +49,9 @@ Item {
     property var used: ({})
     property var _copyRequests: ({})
 
+    property string syncMessage: ""
+    property bool syncMessageError: false
+
     property bool diagnosticsOpen: false
     property var diagResult: null
     property bool diagRunning: false
@@ -65,12 +68,29 @@ Item {
     Component.onDestruction: {
         svc.cancel();
         cancelDiagnostics();
+        syncMessageTimer.stop();
     }
 
     Connections {
         target: EnteBridge
         function onRefreshRequested() { if (root.opened && !root.diagnosticsOpen) svc.refresh(); }
         function onCopyResult(id, ok, reason, label, toast) { root._onCopyResult(id, ok); }
+    }
+
+    Connections {
+        target: svc
+        function onSyncFinished(ok, code) {
+            if (ok) {
+                root.nowSec = Date.now() / 1000;
+                root.syncMessage = qsTr("Synced. Accounts are up to date.");
+                root.syncMessageError = false;
+                syncMessageTimer.restart();
+            } else {
+                root.syncMessage = Model.syncErrorHint(code);
+                root.syncMessageError = true;
+                syncMessageTimer.stop();
+            }
+        }
     }
 
     // Pins and recents hold account ids and timestamps only, never codes. They
@@ -155,9 +175,12 @@ Item {
         if (closeOnCopy) closeAfterCopy.restart(); else copiedTimer.restart();
     }
 
-    function openApp(): void {
-        Quickshell.execDetached(["ente-auth"]);
-        close();
+    function startSync(): void {
+        if (svc.syncing) return;
+        syncMessage = "";
+        syncMessageError = false;
+        syncMessageTimer.stop();
+        svc.sync();
     }
 
     // Setup Diagnostics ------------------------------------------------------
@@ -223,6 +246,9 @@ Item {
         _copyRequests = ({});
         diagnosticsOpen = true;
         searchText = "";
+        syncMessage = "";
+        syncMessageError = false;
+        syncMessageTimer.stop();
         svc.forget();
         runDiagnostics();
     }
@@ -263,6 +289,9 @@ Item {
             diagnosticsOpen = false;
             diagResult = null;
             diagCopyStatus = "";
+            syncMessage = "";
+            syncMessageError = false;
+            syncMessageTimer.stop();
             selectedIndex = 0;
             nowSec = Date.now() / 1000;
             svc.refresh();
@@ -271,6 +300,9 @@ Item {
             diagnosticsOpen = false;
             diagResult = null;
             diagCopyStatus = "";
+            syncMessage = "";
+            syncMessageError = false;
+            syncMessageTimer.stop();
             svc.cancel();
             closeAfterCopy.stop();
             copiedKey = "";
@@ -298,6 +330,7 @@ Item {
     Timer { id: copiedTimer; interval: 1200; onTriggered: root.copiedKey = "" }
     Timer { id: closeAfterCopy; interval: 180; onTriggered: root.close() }
     Timer { id: forgetTimer; interval: 260; onTriggered: svc.forget() }
+    Timer { id: syncMessageTimer; interval: 4000; onTriggered: if (!root.syncMessageError) root.syncMessage = "" }
 
     Process {
         id: diagProc
@@ -466,6 +499,45 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
+            visible: svc.syncing || root.syncMessage.length > 0
+
+            Row {
+                visible: svc.syncing
+                spacing: 3
+
+                Repeater {
+                    model: 3
+
+                    Rectangle {
+                        required property int index
+                        width: 4
+                        height: 4
+                        radius: 2
+                        color: Colours.palette.m3primary
+
+                        SequentialAnimation on opacity {
+                            running: svc.syncing
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.25; to: 1; duration: 500 + index * 150 }
+                            NumberAnimation { from: 1; to: 0.25; duration: 500 + index * 150 }
+                        }
+                    }
+                }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: svc.syncing ? qsTr("Syncing accounts…") : root.syncMessage
+                color: svc.syncing ? Colours.palette.m3onSurfaceVariant
+                    : (root.syncMessageError ? Colours.palette.m3error : Colours.palette.m3primary)
+                font: Tokens.font.label.small
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.small
 
             TextButton {
                 Layout.fillWidth: true
@@ -473,10 +545,41 @@ Item {
                 onClicked: root.openDiagnostics()
             }
 
-            TextButton {
-                Layout.fillWidth: true
-                text: qsTr("Open Ente Auth")
-                onClicked: root.openApp()
+            StyledRect {
+                id: syncButton
+                Layout.preferredWidth: 42
+                Layout.preferredHeight: 42
+                radius: 21
+                enabled: !svc.syncing
+                opacity: svc.syncing ? 0.85 : 1
+                color: syncMouse.containsMouse && !svc.syncing
+                    ? Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
+                    : "transparent"
+
+                MaterialIcon {
+                    id: syncIcon
+                    anchors.centerIn: parent
+                    text: "sync"
+                    color: svc.syncing ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                }
+
+                RotationAnimator {
+                    target: syncIcon
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                    running: svc.syncing
+                    onRunningChanged: if (!running) syncIcon.rotation = 0
+                }
+
+                MouseArea {
+                    id: syncMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.startSync()
+                }
             }
         }
     }
